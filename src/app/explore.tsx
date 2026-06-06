@@ -1,180 +1,321 @@
 import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
-import { Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { openBrowserAsync, WebBrowserPresentationStyle } from 'expo-web-browser';
+import { useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ExternalLink } from '@/components/external-link';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Collapsible } from '@/components/ui/collapsible';
-import { WebBadge } from '@/components/web-badge';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { CartLine, useCart } from '@/lib/cart-context';
+import { createCheckout, formatMoney, shopifyConfig } from '@/lib/shopify';
 
-export default function TabTwoScreen() {
-  const safeAreaInsets = useSafeAreaInsets();
-  const insets = {
-    ...safeAreaInsets,
-    bottom: safeAreaInsets.bottom + BottomTabInset + Spacing.three,
-  };
+export default function BagScreen() {
+  const insets = useSafeAreaInsets();
   const theme = useTheme();
+  const cart = useCart();
+  const [isCheckingOut, setIsCheckingOut] = useState(false);
+  const bottomPadding = insets.bottom + BottomTabInset + Spacing.five;
 
-  const contentPlatformStyle = Platform.select({
-    android: {
-      paddingTop: insets.top,
-      paddingLeft: insets.left,
-      paddingRight: insets.right,
-      paddingBottom: insets.bottom,
-    },
-    web: {
-      paddingTop: Spacing.six,
-      paddingBottom: Spacing.four,
-    },
-  });
+  async function handleCheckout() {
+    if (!cart.lines.length) {
+      return;
+    }
+
+    if (!shopifyConfig.isConfigured) {
+      showMessage(
+        'Shopify is not connected',
+        'Add your test shop domain and Storefront access token to .env before checkout.',
+      );
+      return;
+    }
+
+    setIsCheckingOut(true);
+    try {
+      const checkoutUrl = await createCheckout(
+        cart.lines.map((line) => ({
+          merchandiseId: line.merchandiseId,
+          quantity: line.quantity,
+        })),
+      );
+
+      await openBrowserAsync(checkoutUrl, {
+        presentationStyle: WebBrowserPresentationStyle.AUTOMATIC,
+      });
+    } catch (error) {
+      showMessage('Checkout failed', error instanceof Error ? error.message : 'Please try again.');
+    } finally {
+      setIsCheckingOut(false);
+    }
+  }
 
   return (
-    <ScrollView
-      style={[styles.scrollView, { backgroundColor: theme.background }]}
-      contentInset={insets}
-      contentContainerStyle={[styles.contentContainer, contentPlatformStyle]}>
-      <ThemedView style={styles.container}>
-        <ThemedView style={styles.titleContainer}>
-          <ThemedText type="subtitle">Explore</ThemedText>
-          <ThemedText style={styles.centerText} themeColor="textSecondary">
-            This starter app includes example{'\n'}code to help you get started.
-          </ThemedText>
-
-          <ExternalLink href="https://docs.expo.dev" asChild>
-            <Pressable style={({ pressed }) => pressed && styles.pressed}>
-              <ThemedView type="backgroundElement" style={styles.linkButton}>
-                <ThemedText type="link">Expo documentation</ThemedText>
-                <SymbolView
-                  tintColor={theme.text}
-                  name={{ ios: 'arrow.up.right.square', android: 'link', web: 'link' }}
-                  size={12}
-                />
-              </ThemedView>
-            </Pressable>
-          </ExternalLink>
-        </ThemedView>
-
-        <ThemedView style={styles.sectionsWrapper}>
-          <Collapsible title="File-based routing">
-            <ThemedText type="small">
-              This app has two screens: <ThemedText type="code">src/app/index.tsx</ThemedText> and{' '}
-              <ThemedText type="code">src/app/explore.tsx</ThemedText>
-            </ThemedText>
-            <ThemedText type="small">
-              The layout file in <ThemedText type="code">src/app/_layout.tsx</ThemedText> sets up
-              the tab navigator.
-            </ThemedText>
-            <ExternalLink href="https://docs.expo.dev/router/introduction">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
-
-          <Collapsible title="Android, iOS, and web support">
-            <ThemedView type="backgroundElement" style={styles.collapsibleContent}>
-              <ThemedText type="small">
-                You can open this project on Android, iOS, and the web. To open the web version,
-                press <ThemedText type="smallBold">w</ThemedText> in the terminal running this
-                project.
+    <ThemedView style={styles.screen}>
+      <SafeAreaView edges={['top']} style={styles.safeArea}>
+        <ScrollView
+          style={styles.scrollView}
+          contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]}
+          showsVerticalScrollIndicator={false}>
+          <View style={styles.header}>
+            <View>
+              <ThemedText type="smallBold" style={styles.kicker}>
+                BAG
               </ThemedText>
-              <Image
-                source={require('@/assets/images/tutorial-web.png')}
-                style={styles.imageTutorial}
+              <ThemedText type="subtitle">Checkout preview</ThemedText>
+            </View>
+            <View style={[styles.countBadge, { backgroundColor: theme.backgroundElement }]}>
+              <ThemedText type="smallBold">{cart.itemCount} items</ThemedText>
+            </View>
+          </View>
+
+          <View style={[styles.summaryBand, { backgroundColor: theme.backgroundElement }]}>
+            <View>
+              <ThemedText type="small" themeColor="textSecondary">
+                Subtotal
+              </ThemedText>
+              <ThemedText type="title" style={styles.subtotal}>
+                {cart.subtotal}
+              </ThemedText>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              disabled={!cart.lines.length || isCheckingOut}
+              onPress={handleCheckout}
+              style={({ pressed }) => [
+                styles.checkoutButton,
+                {
+                  backgroundColor:
+                    cart.lines.length && !isCheckingOut ? theme.text : theme.backgroundSelected,
+                },
+                pressed && styles.pressed,
+              ]}>
+              <SymbolView
+                tintColor={theme.background}
+                name={{ ios: 'arrow.up.right', android: 'open_in_new' }}
+                size={15}
               />
-            </ThemedView>
-          </Collapsible>
+              <ThemedText type="smallBold" style={{ color: theme.background }}>
+                {isCheckingOut ? 'Opening' : 'Checkout'}
+              </ThemedText>
+            </Pressable>
+          </View>
 
-          <Collapsible title="Images">
-            <ThemedText type="small">
-              For static images, you can use the <ThemedText type="code">@2x</ThemedText> and{' '}
-              <ThemedText type="code">@3x</ThemedText> suffixes to provide files for different
-              screen densities.
-            </ThemedText>
-            <Image source={require('@/assets/images/react-logo.png')} style={styles.imageReact} />
-            <ExternalLink href="https://reactnative.dev/docs/images">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
+          {cart.lines.length ? (
+            <View style={styles.lines}>
+              {cart.lines.map((line) => (
+                <BagLine key={line.merchandiseId} line={line} />
+              ))}
+            </View>
+          ) : (
+            <View style={[styles.emptyState, { backgroundColor: theme.backgroundElement }]}>
+              <SymbolView
+                tintColor={theme.text}
+                name={{ ios: 'bag.fill', android: 'shopping_bag' }}
+                size={28}
+              />
+              <ThemedText type="smallBold">Your bag is empty</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary" style={styles.emptyCopy}>
+                Add products from the Shop tab to test the cart flow before connecting your Shopify
+                test shop.
+              </ThemedText>
+            </View>
+          )}
 
-          <Collapsible title="Light and dark mode components">
-            <ThemedText type="small">
-              This template has light and dark mode support. The{' '}
-              <ThemedText type="code">useColorScheme()</ThemedText> hook lets you inspect what the
-              user&apos;s current color scheme is, and so you can adjust UI colors accordingly.
+          <View style={styles.setupBlock}>
+            <ThemedText type="smallBold">Shopify setup</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              Use a public Storefront access token, not an Admin API token. Expo will inline
+              variables prefixed with EXPO_PUBLIC_ into the app bundle.
             </ThemedText>
-            <ExternalLink href="https://docs.expo.dev/develop/user-interface/color-themes/">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
-
-          <Collapsible title="Animations">
-            <ThemedText type="small">
-              This template includes an example of an animated component. The{' '}
-              <ThemedText type="code">src/components/ui/collapsible.tsx</ThemedText> component uses
-              the powerful <ThemedText type="code">react-native-reanimated</ThemedText> library to
-              animate opening this hint.
-            </ThemedText>
-          </Collapsible>
-        </ThemedView>
-        {Platform.OS === 'web' && <WebBadge />}
-      </ThemedView>
-    </ScrollView>
+            <View style={[styles.envBox, { backgroundColor: theme.backgroundElement }]}>
+              <ThemedText type="code">EXPO_PUBLIC_SHOPIFY_STORE_DOMAIN</ThemedText>
+              <ThemedText type="code">EXPO_PUBLIC_SHOPIFY_STOREFRONT_ACCESS_TOKEN</ThemedText>
+              <ThemedText type="code">EXPO_PUBLIC_SHOPIFY_API_VERSION</ThemedText>
+            </View>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    </ThemedView>
   );
 }
 
+function BagLine({ line }: { line: CartLine }) {
+  const theme = useTheme();
+  const cart = useCart();
+
+  return (
+    <View style={[styles.line, { backgroundColor: theme.backgroundElement }]}>
+      <Image
+        source={{ uri: line.imageUrl }}
+        accessibilityLabel={line.title}
+        contentFit="cover"
+        transition={250}
+        style={styles.lineImage}
+      />
+      <View style={styles.lineBody}>
+        <ThemedText type="smallBold" numberOfLines={2}>
+          {line.title}
+        </ThemedText>
+        <ThemedText type="small" themeColor="textSecondary">
+          {formatMoney(line.price, line.currencyCode)}
+        </ThemedText>
+        <View style={styles.quantityRow}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => cart.updateQuantity(line.merchandiseId, line.quantity - 1)}
+            style={[styles.quantityButton, { backgroundColor: theme.background }]}>
+            <SymbolView
+              tintColor={theme.text}
+              name={{ ios: 'minus', android: 'remove' }}
+              size={12}
+            />
+          </Pressable>
+          <ThemedText type="smallBold" style={styles.quantityText}>
+            {line.quantity}
+          </ThemedText>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => cart.updateQuantity(line.merchandiseId, line.quantity + 1)}
+            style={[styles.quantityButton, { backgroundColor: theme.background }]}>
+            <SymbolView
+              tintColor={theme.text}
+              name={{ ios: 'plus', android: 'add' }}
+              size={12}
+            />
+          </Pressable>
+        </View>
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => cart.removeLine(line.merchandiseId)}
+        style={styles.removeButton}>
+        <SymbolView
+          tintColor={theme.text}
+          name={{ ios: 'xmark', android: 'close' }}
+          size={14}
+        />
+      </Pressable>
+    </View>
+  );
+}
+
+function showMessage(title: string, message: string) {
+  Alert.alert(title, message);
+}
+
 const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+  },
+  safeArea: {
+    flex: 1,
+  },
   scrollView: {
     flex: 1,
   },
-  contentContainer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-  },
-  container: {
+  content: {
+    alignSelf: 'center',
+    gap: Spacing.four,
     maxWidth: MaxContentWidth,
-    flexGrow: 1,
-  },
-  titleContainer: {
-    gap: Spacing.three,
-    alignItems: 'center',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.six,
-  },
-  centerText: {
-    textAlign: 'center',
-  },
-  pressed: {
-    opacity: 0.7,
-  },
-  linkButton: {
-    flexDirection: 'row',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.two,
-    borderRadius: Spacing.five,
-    justifyContent: 'center',
-    gap: Spacing.one,
-    alignItems: 'center',
-  },
-  sectionsWrapper: {
-    gap: Spacing.five,
-    paddingHorizontal: Spacing.four,
+    paddingHorizontal: Spacing.three,
     paddingTop: Spacing.three,
-  },
-  collapsibleContent: {
-    alignItems: 'center',
-  },
-  imageTutorial: {
     width: '100%',
-    aspectRatio: 296 / 171,
-    borderRadius: Spacing.three,
+  },
+  header: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  kicker: {
+    color: '#247A4D',
+  },
+  countBadge: {
+    borderRadius: 8,
+    minHeight: 40,
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.three,
+  },
+  summaryBand: {
+    borderRadius: 8,
+    gap: Spacing.four,
+    padding: Spacing.four,
+  },
+  subtotal: {
+    fontSize: 42,
+  },
+  checkoutButton: {
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    borderRadius: 8,
+    flexDirection: 'row',
+    gap: Spacing.two,
+    minHeight: 48,
+    paddingHorizontal: Spacing.four,
+  },
+  lines: {
+    gap: Spacing.three,
+  },
+  line: {
+    borderRadius: 8,
+    flexDirection: 'row',
+    gap: Spacing.three,
+    minHeight: 132,
+    overflow: 'hidden',
+    padding: Spacing.two,
+  },
+  lineImage: {
+    borderRadius: 6,
+    width: 116,
+  },
+  lineBody: {
+    flex: 1,
+    gap: Spacing.one,
+    justifyContent: 'center',
+  },
+  quantityRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: Spacing.two,
     marginTop: Spacing.two,
   },
-  imageReact: {
-    width: 100,
-    height: 100,
-    alignSelf: 'center',
+  quantityButton: {
+    alignItems: 'center',
+    borderRadius: 8,
+    height: 32,
+    justifyContent: 'center',
+    width: 32,
+  },
+  quantityText: {
+    minWidth: 20,
+    textAlign: 'center',
+  },
+  removeButton: {
+    alignItems: 'center',
+    height: 40,
+    justifyContent: 'center',
+    width: 40,
+  },
+  emptyState: {
+    alignItems: 'center',
+    borderRadius: 8,
+    gap: Spacing.two,
+    padding: Spacing.five,
+  },
+  emptyCopy: {
+    maxWidth: 360,
+    textAlign: 'center',
+  },
+  setupBlock: {
+    gap: Spacing.two,
+  },
+  envBox: {
+    borderRadius: 8,
+    gap: Spacing.two,
+    padding: Spacing.three,
+  },
+  pressed: {
+    opacity: 0.72,
   },
 });
